@@ -13,7 +13,8 @@ const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
 
-const MODEL = "claude-sonnet-4-5";
+// Azure側のデプロイ名。提供終了時は Vercel の環境変数 ANTHROPIC_MODEL で差し替え可能
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 const BATCH_SIZE = 8;
 
 // ---------------------------------------------------------------------------
@@ -221,6 +222,8 @@ function guessScore(article: RawArticle): number {
 
 /** タイトルが英語/中国語のみの場合に簡易的な日本語表示を生成 */
 function translateTitleSimple(title: string, source?: string): string {
+  // 既に接頭辞付きなら二重付与しない（【英語】の漢字を中国語と誤判定するのを防ぐ）
+  if (/^【(英語|中国語)】/.test(title)) return title;
   const hasHiraganaKatakana = /[\u3040-\u309f\u30a0-\u30ff]/.test(title);
   if (hasHiraganaKatakana) return title; // 日本語を含む→そのまま
 

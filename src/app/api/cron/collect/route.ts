@@ -343,7 +343,8 @@ export async function GET(request: Request) {
     // 最終チェック: 日本語を含まないタイトルに接頭辞を付ける
     for (const a of articles) {
       const hasHiraganaKatakana = /[\u3040-\u309f\u30a0-\u30ff]/.test(a.title);
-      if (!hasHiraganaKatakana) {
+      const alreadyTagged = /^【(英語|中国語)】/.test(a.title);
+      if (!hasHiraganaKatakana && !alreadyTagged) {
         const hasKanjiOnly = /[\u4e00-\u9fff]/.test(a.title);
         if (hasKanjiOnly) {
           a.title = `【中国語】${a.title}`;
