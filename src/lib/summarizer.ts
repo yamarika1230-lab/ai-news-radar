@@ -15,6 +15,24 @@ const client = new Anthropic({
 
 // Azure側のデプロイ名。提供終了時は Vercel の環境変数 ANTHROPIC_MODEL で差し替え可能
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+// 翻訳・要約は軽いタスクなので思考量を抑えてコストを下げる（thinkingトークンも出力課金されるため）
+const EFFORT = "low" as const;
+
+/** レスポンスからテキストブロックを取り出す（先頭が thinking ブロックの場合に備える） */
+function getText(message: Anthropic.Message): string | null {
+  const block = message.content.find(
+    (b): b is Anthropic.TextBlock => b.type === "text",
+  );
+  return block ? block.text : null;
+}
+
+/** トークン使用量をログ出力（実費の確認用） */
+function logUsage(label: string, message: Anthropic.Message): void {
+  const u = message.usage;
+  console.log(
+    `[Summarizer] usage(${label}): input=${u.input_tokens}, output=${u.output_tokens}, stop=${message.stop_reason}`,
+  );
+}
 const BATCH_SIZE = 8;
 
 // ---------------------------------------------------------------------------
@@ -327,20 +345,24 @@ JSON配列のみを返してください。形式:
 
     const message = await client.messages.create({
       model: MODEL,
-      max_tokens: 4096,
+      max_tokens: 8192,
+      output_config: { effort: EFFORT },
       system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: userPrompt }],
     });
 
     console.log("[Summarizer] API response received");
+    logUsage(`batch offset=${offset}`, message);
 
-    const block = message.content[0];
-    if (block.type !== "text") {
-      console.log(`[Summarizer] text以外のレスポンス: ${block.type}`);
+    const text = getText(message);
+    if (text === null) {
+      console.log(
+        `[Summarizer] textブロックなし: ${message.content.map((b) => b.type).join(",")}`,
+      );
       return batch.map((a) => toFallback(a));
     }
 
-    const responseText = block.text.trim();
+    const responseText = text.trim();
     console.log(
       `[Summarizer] response text (first 500 chars): ${responseText.substring(0, 500)}`,
     );
@@ -487,7 +509,8 @@ export async function summarizeAndClassify(
 
       const retryMsg = await client.messages.create({
         model: MODEL,
-        max_tokens: 2048,
+        max_tokens: 4096,
+        output_config: { effort: EFFORT },
         messages: [
           {
             role: "user",
@@ -500,8 +523,8 @@ ${titleList}`,
         ],
       });
 
-      const retryText =
-        retryMsg.content[0].type === "text" ? retryMsg.content[0].text : "";
+      logUsage("retry", retryMsg);
+      const retryText = getText(retryMsg) ?? "";
       console.log(
         `[Summarizer] リトライ結果先頭200: ${retryText.substring(0, 200)}`,
       );
@@ -568,7 +591,8 @@ export async function generateRelatedKeywords(
   try {
     const message = await client.messages.create({
       model: MODEL,
-      max_tokens: 2048,
+      max_tokens: 4096,
+      output_config: { effort: EFFORT },
       messages: [
         {
           role: "user",
@@ -588,10 +612,11 @@ JSON形式で返してください。コードブロックで囲まないでく�
       ],
     });
 
-    const block = message.content[0];
-    if (block.type !== "text") return {};
+    logUsage("relatedKeywords", message);
+    const raw = getText(message);
+    if (raw === null) return {};
 
-    const text = block.text.trim();
+    const text = raw.trim();
     // コードブロック除去
     const cleaned =
       text.match(/```(?:json)?\s*\n?([\s\S]*?)```/)?.[1]?.trim() ?? text;
@@ -642,7 +667,8 @@ export async function extractTrendingKeywords(
   try {
     const message = await client.messages.create({
       model: MODEL,
-      max_tokens: 2048,
+      max_tokens: 4096,
+      output_config: { effort: EFFORT },
       messages: [
         {
           role: "user",
@@ -665,10 +691,11 @@ JSON配列で返してください。コードブロックで囲まないでく�
       ],
     });
 
-    const block = message.content[0];
-    if (block.type !== "text") return [];
+    logUsage("trendingKeywords", message);
+    const raw = getText(message);
+    if (raw === null) return [];
 
-    const parsed = parseClaudeResponse(block.text.trim()) as {
+    const parsed = parseClaudeResponse(raw.trim()) as {
       keyword?: string;
       score?: number;
       hot?: boolean;
